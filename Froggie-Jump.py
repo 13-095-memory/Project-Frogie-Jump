@@ -1,8 +1,10 @@
-from PIL import Image
 import pygame
 import random
 import sys
 import time
+import json
+import os
+import asyncio
 import pygame.image
 
 
@@ -123,32 +125,45 @@ scale_factor = 1.5
 new_size = (int(frame_width * scale_factor), int(frame_height * scale_factor))
 player_image = pygame.transform.scale(player_image, new_size)
 
-def load_gif(filename):
-    gif = Image.open(filename)
+def load_gif(folder_path):
+    """
+    Membaca sequence PNG hasil ekstraksi (lihat extract_gif_to_png_v2.py)
+    dari folder_path, dan mengembalikan tuple (frames, durations_ms).
+
+    folder_path: path relatif ke folder berisi frame_0000.png, frame_0001.png,
+    dst, beserta manifest.json (dihasilkan oleh script extraksi).
+
+    Ini menggantikan load_gif() versi lama yang memakai PIL Image.open()
+    langsung pada file .gif -- pendekatan ini dihindari karena PIL/Pillow
+    tidak reliable dijalankan di pygbag (Python-ke-WASM untuk browser).
+    pygame.image.load() native sudah pasti didukung pygbag tanpa risiko
+    kompatibilitas.
+    """
+    manifest_path = os.path.join(folder_path, "manifest.json")
+    with open(manifest_path, "r") as f:
+        manifest = json.load(f)
+
+    frame_count = manifest.get("saved_frame_count", manifest.get("frame_count"))
+    durations = manifest.get("durations_ms", [100] * frame_count)
+
     frames = []
-
-    while True:
-        frame = gif.convert("RGBA")
-        size = frame.size
-        data = frame.tobytes()
-        frame = pygame.image.fromstring(data, size, "RGBA").convert_alpha()
+    for i in range(frame_count):
+        frame_path = os.path.join(folder_path, f"frame_{i:04d}.png")
+        frame = pygame.image.load(frame_path).convert_alpha()
         frames.append(frame)
-        try:
-            gif.seek(gif.tell() + 1)
-        except EOFError:
-            break
-    return frames
 
-menu_gif_frames = load_gif("Image/main menu.gif")
+    return frames, durations
+
+menu_gif_frames, menu_gif_durations = load_gif("Image/main_menu_frames")
 menu_current_frame = 0
-gif_frames = load_gif("Image/bumi yg cerah.gif")
+gif_frames, gif_durations = load_gif("Image/bumi_yg_cerah_frames")
 current_frame = 0
 bg_level2 = pygame.image.load("Image/bg salju1.png").convert_alpha()
 bg_level3 = pygame.image.load("Image/bg angkasa1.png").convert_alpha()
 bg_level4 = pygame.image.load("Image/bg hutan1.png").convert_alpha()
-bg_complete = load_gif("Image/complete2.gif")
+bg_complete, bg_complete_durations = load_gif("Image/complete2_frames")
 complete_current_frame = 0
-bg_gameover = load_gif("Image/game over.gif")
+bg_gameover, bg_gameover_durations = load_gif("Image/game_over_frames")
 gameover_current_frame = 0
 
 # Fungsi untuk mengambil gambar tile dari sprite sheet berdasarkan koordinat grid
@@ -831,58 +846,68 @@ class Game:
         elif self.state == STATE_GAME:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
                 self.start_level(self.level)
-
-# Main game loop
+                
 game = Game()
-animation_speed = 5
-frame_counter = 0
-menu_frame_delay = 5
-menu_frame_counter = 0
-while True:
-    for event in pygame.event.get():
-        if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
-        game.handle_input(event)
-    game.update()
-    if game.level == 1:
-        frame_counter += 1
-        if frame_counter >= animation_speed:
-            current_frame = (current_frame + 1) % len(gif_frames)
-            frame_counter = 0
-    if game.state == STATE_MENU:
-        menu_frame_counter += 1
-        if menu_frame_counter >= menu_frame_delay:
-            menu_current_frame = (menu_current_frame + 1) % len(menu_gif_frames)
-            menu_frame_counter = 0
-        game.draw_menu()
-    elif game.state == STATE_LEVEL_SELECT:
-        game.draw_level_select()
-    elif game.state == STATE_COUNTDOWN:
-        game.draw_countdown()
-    elif game.state == STATE_GAME:
-        game.draw_game()
-        # Tambah petunjuk restart
-        restart_text = font_small.render("Press R to restart level", True, BLACK)
-        screen.blit(restart_text, (SCREEN_WIDTH - 200, SCREEN_HEIGHT - 30))
-    elif game.state == STATE_GAME_OVER:
-        frame_counter += 1
-        if frame_counter >= animation_speed:
-            gameover_current_frame = (gameover_current_frame + 1) % len(gif_frames)
-            frame_counter = 0
-        game.draw_game_over()
-    elif game.state == STATE_LEVEL_COMPLETE:
-        frame_counter += 1
-        if frame_counter >= animation_speed:
-            complete_current_frame = (complete_current_frame + 1) % len(gif_frames)
-            frame_counter = 0
-        game.draw_level_complete()
-# Tambah petunjuk restart
-        restart_text = font_small.render("Press R to restart level", True, BLACK)
-        screen.blit(restart_text, (SCREEN_WIDTH - restart_text.get_width() - 10, 10))
-    elif game.state == STATE_GAME_OVER:
-        game.draw_game_over()
-    elif game.state == STATE_LEVEL_COMPLETE:
-        game.draw_level_complete()
-    pygame.display.update()
-    clock.tick(FPS)
+
+menu_anim_elapsed = 0
+bumi_anim_elapsed = 0
+gameover_anim_elapsed = 0
+complete_anim_elapsed = 0
+
+
+async def main():
+    global menu_current_frame, current_frame, gameover_current_frame, complete_current_frame
+    global menu_anim_elapsed, bumi_anim_elapsed, gameover_anim_elapsed, complete_anim_elapsed
+
+    while True:
+        dt_ms = clock.get_time()  # waktu (ms) sejak frame sebelumnya
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            game.handle_input(event)
+        game.update()
+
+        if game.level == 1:
+            bumi_anim_elapsed += dt_ms
+            if bumi_anim_elapsed >= gif_durations[current_frame]:
+                bumi_anim_elapsed = 0
+                current_frame = (current_frame + 1) % len(gif_frames)
+
+        if game.state == STATE_MENU:
+            menu_anim_elapsed += dt_ms
+            if menu_anim_elapsed >= menu_gif_durations[menu_current_frame]:
+                menu_anim_elapsed = 0
+                menu_current_frame = (menu_current_frame + 1) % len(menu_gif_frames)
+            game.draw_menu()
+        elif game.state == STATE_LEVEL_SELECT:
+            game.draw_level_select()
+        elif game.state == STATE_COUNTDOWN:
+            game.draw_countdown()
+        elif game.state == STATE_GAME:
+            game.draw_game()
+            restart_text = font_small.render("Press R to restart level", True, BLACK)
+            screen.blit(restart_text, (SCREEN_WIDTH - 200, SCREEN_HEIGHT - 30))
+        elif game.state == STATE_GAME_OVER:
+            gameover_anim_elapsed += dt_ms
+            if gameover_anim_elapsed >= bg_gameover_durations[gameover_current_frame]:
+                gameover_anim_elapsed = 0
+                gameover_current_frame = (gameover_current_frame + 1) % len(bg_gameover)
+            game.draw_game_over()
+        elif game.state == STATE_LEVEL_COMPLETE:
+            complete_anim_elapsed += dt_ms
+            if complete_anim_elapsed >= bg_complete_durations[complete_current_frame]:
+                complete_anim_elapsed = 0
+                complete_current_frame = (complete_current_frame + 1) % len(bg_complete)
+            game.draw_level_complete()
+            restart_text = font_small.render("Press R to restart level", True, BLACK)
+            screen.blit(restart_text, (SCREEN_WIDTH - restart_text.get_width() - 10, 10))
+
+        pygame.display.update()
+        clock.tick(FPS)
+
+        await asyncio.sleep(0)
+
+
+asyncio.run(main())
