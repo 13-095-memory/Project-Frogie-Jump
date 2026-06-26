@@ -1,13 +1,6 @@
 {
   "source_gif": "main menu.gif",
-  "original_frame_count": 88,
-  "saved_frame_count": 88,
-  "skip_factor": 1,
-  "scale": 1.0,
-  "resolution": [
-    800,
-    600
-  ],
+  "frame_count": 88,
   "durations_ms": [
     100,
     100,
@@ -97,6 +90,5 @@
     70,
     100,
     30
-  ],
-  "total_duration_ms": 5030
+  ]
 }

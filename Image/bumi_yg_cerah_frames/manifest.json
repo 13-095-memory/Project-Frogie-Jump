@@ -1,13 +1,6 @@
 {
   "source_gif": "bumi yg cerah.gif",
-  "original_frame_count": 100,
-  "saved_frame_count": 100,
-  "skip_factor": 1,
-  "scale": 1.0,
-  "resolution": [
-    800,
-    600
-  ],
+  "frame_count": 100,
   "durations_ms": [
     100,
     100,
@@ -109,6 +102,5 @@
     100,
     100,
     100
-  ],
-  "total_duration_ms": 10000
+  ]
 }
